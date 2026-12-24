@@ -1,0 +1,23 @@
+<%- include('partials/header') %>
+  <h1>Store Catalog</h1>
+  <form method="GET" action="/products" style="display:flex; gap:0.5rem; margin:1rem 0;">
+    <input type="text" name="q" placeholder="Search atta, rice, oil..." value="<%= search %>" style="margin-bottom:0;">
+    <button type="submit" class="btn">Search</button>
+  </form>
+
+  <div class="grid">
+    <% products.forEach(p => { %>
+      <div class="card">
+        <h3><%= p.name %></h3>
+        <p style="color:#64748b;"><%= p.category %> | Stock: <%= p.stock %></p>
+        <p style="font-weight:700; margin: 0.5rem 0;">PKR <%= p.price %></p>
+        <form method="POST" action="/order">
+          <input type="hidden" name="productId" value="<%= p.id %>">
+          <input type="text" name="customer" placeholder="Your Name" required>
+          <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>" required>
+          <button type="submit" class="btn" style="width:100%;">Place Order</button>
+        </form>
+      </div>
+    <% }) %>
+  </div>
+<%- include('partials/footer') %>

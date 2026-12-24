@@ -1,0 +1,8 @@
+[
+  { "id": 1, "name": "Chakki Atta (10kg)", "category": "Flour & Grains", "price": 1450, "stock": 40 },
+  { "id": 2, "name": "Super Kernel Basmati Rice (5kg)", "category": "Flour & Grains", "price": 1850, "stock": 25 },
+  { "id": 3, "name": "Dalda Cooking Oil (5L)", "category": "Oil & Ghee", "price": 2650, "stock": 30 },
+  { "id": 4, "name": "Tapal Danedar Tea (900g)", "category": "Beverages", "price": 1620, "stock": 50 },
+  { "id": 5, "name": "Shan Bombay Biryani Masala", "category": "Spices", "price": 140, "stock": 100 },
+  { "id": 6, "name": "Olper's Full Cream Milk (1L)", "category": "Dairy", "price": 320, "stock": 60 }
+]

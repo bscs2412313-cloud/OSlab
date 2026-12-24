@@ -1,0 +1,243 @@
+name: KariyanaMart CI/CD Pipeline
+run-name: "${{ github.event_name }} on ${{ github.ref_name }} by @${{ github.actor }}"
+
+# 1. TRIGGERS
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:            # adds the "Run workflow" button
+    inputs:
+      run_deploy:
+        description: "Deploy after build?"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "0 4 * * 1"         # Mondays 04:00 UTC (09:00 Pakistan time)
+
+# 2. GLOBAL SETTINGS
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_NAME: kariyanamart
+  MAIN_NODE: "24"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # 3. CONTEXTS, VARIABLES AND WORKFLOW COMMANDS
+  info:
+    name: Workflow commands demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Show context information
+        run: |
+          echo "Repository: ${{ github.repository }}"
+          echo "Event:      ${{ github.event_name }}"
+          echo "Commit:     ${{ github.sha }}"
+          echo "Runner OS:  ${{ runner.os }}"
+
+      - name: Set step output
+        id: ver
+        run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Set environment variable
+        run: echo "BUILD_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - name: Read environment variable
+        run: echo "$APP_NAME built on $BUILD_DATE"
+
+      - name: Add a folder to PATH
+        run: |
+          mkdir -p "$HOME/tools"
+          printf '#!/bin/sh\necho "Hello from a custom tool"\n' > "$HOME/tools/hello"
+          chmod +x "$HOME/tools/hello"
+          echo "$HOME/tools" >> "$GITHUB_PATH"
+
+      - name: Use the tool from PATH
+        run: hello
+
+      - name: Log annotations (notice, warning, error, debug)
+        run: |
+          echo "::notice title=Demo notice::This is a notice message"
+          echo "::warning title=Demo warning::This is a warning message"
+          echo "::error title=Demo error::Sample error annotation (the job still passes)"
+          echo "::debug::Visible only when debug logging is enabled"
+
+      - name: Group log lines
+        run: |
+          echo "::group::System details"
+          node --version
+          npm --version
+          git --version
+          echo "::endgroup::"
+
+      - name: Mask a sensitive value
+        run: |
+          DEMO_TOKEN="demo-value-12345"
+          echo "::add-mask::$DEMO_TOKEN"
+          echo "The token is $DEMO_TOKEN"
+
+      - name: Stop and resume command processing
+        run: |
+          echo "::stop-commands::pause-demo"
+          echo "::warning::This prints as plain text"
+          echo "::pause-demo::"
+
+  # 4. CONTINUOUS INTEGRATION
+  test:
+    name: Test (Node ${{ matrix.node-version }})
+    needs: info
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Cache npm packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ matrix.node-version }}-${{ hashFiles('package.json') }}
+          restore-keys: ${{ runner.os }}-npm-${{ matrix.node-version }}-
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Check JavaScript syntax
+        run: |
+          for f in server.js controllers/*.js models/*.js routes/*.js; do
+            node --check "$f" && echo "OK: $f"
+          done
+
+      - name: Run Jest tests with coverage
+        run: npm test -- --coverage
+
+      - name: Security audit (report only)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-node-${{ matrix.node-version }}
+          path: coverage/
+          retention-days: 7
+
+  # 5. BUILD
+  build:
+    name: Build package
+    needs: [info, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Package the application
+        run: |
+          tar -czf "$APP_NAME-${{ needs.info.outputs.version }}.tar.gz" \
+            controllers models routes views public data server.js package.json
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-package
+          path: "*.tar.gz"
+
+  # 6. CONTINUOUS DEPLOYMENT (runs the built package on the runner)
+  deploy:
+    name: Deploy and health check
+    needs: [info, build]
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      (github.event_name != 'workflow_dispatch' || inputs.run_deploy)
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.MAIN_NODE }}
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: app-package
+
+      - name: Unpack and install production packages
+        run: |
+          mkdir app
+          tar -xzf *.tar.gz -C app
+          cd app
+          npm install --omit=dev
+
+      - name: Start server and run health check
+        working-directory: app
+        run: |
+          node server.js > server.log 2>&1 &
+          curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://localhost:3000/api/health
+
+      - name: Show server log
+        if: always()
+        run: cat app/server.log
+
+  # 7. RELEASE (only for tags like v1.0.0)
+  release:
+    name: Create GitHub release
+    needs: deploy
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: app-package
+
+      - name: Publish release with GitHub CLI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" *.tar.gz --repo "$GITHUB_REPOSITORY" --generate-notes
+
+  # 8. SUMMARY
+  summary:
+    name: Pipeline summary
+    needs: [info, test, build, deploy, release]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write job summary
+        run: |
+          {
+            echo "## KariyanaMart pipeline results"
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| Info | ${{ needs.info.result }} |"
+            echo "| Test | ${{ needs.test.result }} |"
+            echo "| Build | ${{ needs.build.result }} |"
+            echo "| Deploy | ${{ needs.deploy.result }} |"
+            echo "| Release | ${{ needs.release.result }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

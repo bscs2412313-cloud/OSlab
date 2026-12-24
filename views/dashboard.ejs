@@ -1,0 +1,60 @@
+<%- include('partials/header') %>
+  <h1>Admin Dashboard</h1>
+  <div class="grid" style="margin: 1rem 0;">
+    <div class="card"><h3>Total Products</h3><p style="font-size:1.8rem; font-weight:700;"><%= products.length %></p></div>
+    <div class="card"><h3>Total Orders</h3><p style="font-size:1.8rem; font-weight:700;"><%= orders.length %></p></div>
+    <div class="card"><h3>Total Revenue</h3><p style="font-size:1.8rem; font-weight:700;">PKR <%= totalRevenue %></p></div>
+  </div>
+
+  <div class="card">
+    <h2>Add New Product</h2>
+    <form method="POST" action="/dashboard/add-product" style="margin-top:1rem;">
+      <input type="text" name="name" placeholder="Product Name" required>
+      <input type="text" name="category" placeholder="Category (e.g., Spices, Dairy)" required>
+      <input type="number" name="price" placeholder="Price (PKR)" required>
+      <input type="number" name="stock" placeholder="Stock Quantity" required>
+      <button type="submit" class="btn">Add Product</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Inventory Management</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Name</th><th>Category</th><th>Price</th><th>Stock</th><th>Action</th></tr></thead>
+      <tbody>
+        <% products.forEach(p => { %>
+          <tr>
+            <td><%= p.id %></td>
+            <td><%= p.name %></td>
+            <td><%= p.category %></td>
+            <td>PKR <%= p.price %></td>
+            <td><%= p.stock %></td>
+            <td>
+              <form method="POST" action="/dashboard/delete-product/<%= p.id %>">
+                <button type="submit" class="btn btn-danger">Delete</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Recent Orders</h2>
+    <table>
+      <thead><tr><th>Order ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th></tr></thead>
+      <tbody>
+        <% orders.forEach(o => { %>
+          <tr>
+            <td>#<%= o.id %></td>
+            <td><%= o.customer %></td>
+            <td><%= o.items %></td>
+            <td>PKR <%= o.total %></td>
+            <td><%= o.status %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+<%- include('partials/footer') %>
